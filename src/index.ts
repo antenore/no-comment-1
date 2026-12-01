@@ -78,6 +78,19 @@ const getSafeRedirectUrl = (redirectUrl: string, allowedDomains?: string[]): str
     }
 }
 
+function resolveRedirect(env: Env, redirectPage: string): string {
+    const allowedRedirectDomains: string[] = [];
+    try {
+        const blogHost = new URL(getFromEnvironmentOrDefault(env, EnvironmentVariables.AKISMET_BLOG_URL, "")).hostname;
+        if (blogHost) {
+            allowedRedirectDomains.push(blogHost);
+        }
+    } catch {
+        // no domain restriction
+    }
+    return getSafeRedirectUrl(redirectPage, allowedRedirectDomains);
+}
+
 export default {
     async fetch(request, env, ctx): Promise<Response> {
         if (request.method !== "POST") {
@@ -99,6 +112,13 @@ export default {
         }
         const redirectPage = getHiddenFieldOrFail("redirect", formData.get("options[redirect]"));
         
+        // honeypot: bots fill the hidden "website" field; pretend success, create nothing
+        const honeypot = formData.get("website");
+        if (typeof honeypot === "string" && honeypot.trim() !== "") {
+            console.debug("honeypot triggered, ignoring submission");
+            return Response.redirect(resolveRedirect(env, redirectPage), 302);
+        }
+
         // Determine which provider to use (GitHub or GitLab)
         const provider = getFromEnvironmentOrDefault(env, EnvironmentVariables.PROVIDER, "github");
         
@@ -128,17 +148,7 @@ ${json.message}`);
         }
         
         if (ok) {
-            const allowedRedirectDomains: string[] = [];
-            try {
-                const blogHost = new URL(getFromEnvironmentOrDefault(env, EnvironmentVariables.AKISMET_BLOG_URL, "")).hostname;
-                if (blogHost) {
-                    allowedRedirectDomains.push(blogHost);
-                }
-            } catch {
-                // no domain restriction
-            }
-            const safeRedirectUrl = getSafeRedirectUrl(redirectPage, allowedRedirectDomains);
-            return Response.redirect(safeRedirectUrl, 302);
+            return Response.redirect(resolveRedirect(env, redirectPage), 302);
         } else {
             return new Response("Sorry, there was an error");
         }

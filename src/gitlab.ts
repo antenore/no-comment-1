@@ -1,5 +1,5 @@
 import { JsonComment, EnvironmentVariables } from './types';
-import { getFromEnvironmentOrFail } from './environment';
+import { getFromEnvironmentOrFail, getFromEnvironmentOrDefault } from './environment';
 
 export const pr = async (env: Env, pageSlug: string, json: JsonComment) => {
     console.log(`create GitLab MR: ${JSON.stringify(json)}`);
@@ -9,8 +9,9 @@ export const pr = async (env: Env, pageSlug: string, json: JsonComment) => {
         const gitlabToken = getFromEnvironmentOrFail(env, EnvironmentVariables.GITLAB_TOKEN);
         const gitlabUrl = getFromEnvironmentOrFail(env, EnvironmentVariables.GITLAB_URL);
         const projectId = getFromEnvironmentOrFail(env, EnvironmentVariables.GITLAB_PROJECT_ID);
-        const gitAuthor = getFromEnvironmentOrFail(env, EnvironmentVariables.GIT_AUTHOR);
-        const gitEmail = getFromEnvironmentOrFail(env, EnvironmentVariables.GIT_EMAIL);
+        // Optional: without GIT_AUTHOR/GIT_EMAIL, GitLab attributes the commit to the token's user.
+        const gitAuthor = getFromEnvironmentOrDefault(env, EnvironmentVariables.GIT_AUTHOR, "");
+        const gitEmail = getFromEnvironmentOrDefault(env, EnvironmentVariables.GIT_EMAIL, "");
         const branchToMergeInto = getFromEnvironmentOrFail(env, EnvironmentVariables.GIT_BRANCH_TO_MERGE_INTO);
         const commentDir = getFromEnvironmentOrFail(env, EnvironmentVariables.COMMENT_DIR);
 
@@ -81,14 +82,13 @@ export const pr = async (env: Env, pageSlug: string, json: JsonComment) => {
                     content: fileContent,
                     encoding: 'base64',
                     commit_message: message,
-                    author_name: gitAuthor,
-                    author_email: gitEmail,
+                    ...(gitAuthor && gitEmail ? { author_name: gitAuthor, author_email: gitEmail } : {}),
                 }),
             }
         );
 
         if (!createFileResponse.ok) {
-            throw new Error(`Failed to create file: ${createFileResponse.statusText}`);
+            throw new Error(`Failed to create file: ${createFileResponse.statusText}: ${await createFileResponse.text()}`);
         }
 
         // Step 4: Create a merge request
